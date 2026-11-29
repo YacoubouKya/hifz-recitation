@@ -45,7 +45,8 @@ async function init() {
   if (TEST_MODE) {
     $("mock-panel").hidden = false;
     $("model-text").textContent = "Mode test : reconnaissance simulée au clavier.";
-  } else if (localStorage.getItem(MODEL_FLAG)) {
+  } else if (localStorage.getItem(MODEL_FLAG) || (await isModelCached())) {
+    // Modele deja sur l'appareil : on le prepare tout de suite.
     ensureModel().catch(() => {});
   } else {
     $("model-text").textContent = "Le modèle (environ 100 à 200 Mo) sera téléchargé au premier lancement.";
