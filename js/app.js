@@ -54,12 +54,15 @@ async function init() {
     navigator.serviceWorker.register("sw.js").catch(() => {});
     // Le service worker ajoute les en-tetes qui autorisent le calcul sur plusieurs
     // coeurs ; ils ne s'appliquent qu'apres un rechargement, fait une seule fois.
-    navigator.serviceWorker.ready.then(() => {
-      if (!self.crossOriginIsolated && navigator.serviceWorker.controller && !sessionStorage.getItem("hifz.coiReload")) {
-        sessionStorage.setItem("hifz.coiReload", "1");
+    const reloadIfNotIsolated = () => {
+      const n = Number(sessionStorage.getItem("hifz.coiReload") || 0);
+      if (!self.crossOriginIsolated && navigator.serviceWorker.controller && n < 2 && !state.recording) {
+        sessionStorage.setItem("hifz.coiReload", String(n + 1));
         location.reload();
       }
-    });
+    };
+    navigator.serviceWorker.ready.then(reloadIfNotIsolated);
+    navigator.serviceWorker.addEventListener("controllerchange", reloadIfNotIsolated);
   }
 }
 
@@ -261,7 +264,8 @@ async function ensureModel() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   const engine = info.device === "webgpu" ? "carte graphique" : "processeur";
   const kind = info.model.includes("tiny") ? "léger" : "précis";
-  $("model-text").textContent = `Modèle ${kind} prêt (${engine}).`;
+  const cores = info.device === "wasm" ? (info.threads === "multi" ? ", plusieurs cœurs" : ", un seul cœur") : "";
+  $("model-text").textContent = `Modèle ${kind} prêt (${engine}${cores}).`;
 }
 
 async function start() {
@@ -328,6 +332,11 @@ function showQueueStatus() {
     setStatus(n ? `Analyse des derniers passages : ${n} restant(s)...` : "Préparation du rapport...");
   } else if (state.recording) {
     setStatus(n > 1 ? `Je t'écoute... (${n} passages en cours d'analyse)` : n === 1 ? "Je t'écoute... (analyse en cours)" : "Je t'écoute...");
+    // L'analyse prend du retard sur la recitation : on suggere le modele leger.
+    if (n >= 4 && settings.engine !== "light" && !state.slowHintShown) {
+      state.slowHintShown = true;
+      showToast("L'analyse prend du retard sur cet appareil. Tu peux choisir le modèle léger dans Réglages.", "info");
+    }
   }
 }
 

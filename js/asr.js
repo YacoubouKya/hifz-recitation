@@ -1,7 +1,7 @@
 // Interface avec le worker de reconnaissance vocale.
 
 // A incrementer quand le worker change, pour contourner le cache du navigateur.
-const WORKER_VERSION = "5";
+const WORKER_VERSION = "6";
 
 const MODEL_IDS = ["iqbalaesthetic/Basira", "omartariq612/whisper-tiny-ar-quran-onnx"];
 

@@ -24,17 +24,15 @@ async function hasWebGpu() {
 
 /**
  * Choisit le modele et le moteur :
- * - auto : modele precis sur carte graphique si possible, sinon modele leger sur processeur
- * - precise : modele precis (carte graphique si possible)
- * - light : modele leger sur processeur
+ * - auto (par defaut) : modele precis, sur carte graphique si possible, sinon
+ *   sur processeur (plusieurs coeurs quand la page est isolee)
+ * - light : modele leger sur processeur, plus rapide mais moins fiable
  * La variante fp16 du decodeur ne s'initialise pas : q4 sur GPU, int8 sur processeur.
  */
 async function pickConfig(preference) {
-  const gpu = preference !== "light" && (await hasWebGpu());
   if (preference === "light") return { model: TINY, device: "wasm", dtype: "q8" };
-  if (gpu) return { model: BASE, device: "webgpu", dtype: "q4" };
-  if (preference === "precise") return { model: BASE, device: "wasm", dtype: "q8" };
-  return { model: TINY, device: "wasm", dtype: "q8" };
+  if (await hasWebGpu()) return { model: BASE, device: "webgpu", dtype: "q4" };
+  return { model: BASE, device: "wasm", dtype: "q8" };
 }
 
 async function load({ preference }) {
