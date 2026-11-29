@@ -52,6 +52,7 @@ export class Recorder {
     this.pending = new Float32Array(0);
     this.preRoll = [];
     this.current = [];
+    this.currentRms = [];
     this.inSpeech = false;
     this.speechFrames = 0;
     this.silentFrames = 0;
@@ -84,7 +85,7 @@ export class Recorder {
 
   /** Arrete le micro et renvoie le dernier segment en cours. */
   async stop() {
-    if (this.current.length && this.speechFrames * FRAME_MS >= this.minSpeechMs) this.flush();
+    if (this.current.length && this.speechFrames * FRAME_MS >= this.minSpeechMs) this.flush(this.current);
     this.reset();
     if (this.node) this.node.port.onmessage = null;
     if (this.stream) this.stream.getTracks().forEach((t) => t.stop());
@@ -126,12 +127,14 @@ export class Recorder {
       if (speaking) {
         this.inSpeech = true;
         this.current = this.preRoll.splice(0);
+        this.currentRms = this.current.map(() => 0);
         this.speechFrames = 1;
         this.silentFrames = 0;
       }
       return;
     }
     this.current.push(copy);
+    this.currentRms.push(rms);
     if (speaking) {
       this.speechFrames++;
       this.silentFrames = 0;
@@ -139,20 +142,34 @@ export class Recorder {
       this.silentFrames++;
     }
     const durMs = this.current.length * FRAME_MS;
-    if (this.silentFrames * FRAME_MS >= this.silenceMs || durMs >= this.maxSegmentMs) {
-      if (this.speechFrames * FRAME_MS >= this.minSpeechMs) this.flush();
+    if (this.silentFrames * FRAME_MS >= this.silenceMs) {
+      if (this.speechFrames * FRAME_MS >= this.minSpeechMs) this.flush(this.current);
       this.inSpeech = false;
       this.current = [];
+      this.currentRms = [];
       this.speechFrames = 0;
+      this.silentFrames = 0;
+    } else if (durMs >= this.maxSegmentMs) {
+      // Recitation sans pause : on coupe au moment le plus calme des 2 dernieres
+      // secondes (souvent entre deux mots) et la suite demarre le segment suivant.
+      const span = Math.min(this.current.length - 1, Math.round(2000 / FRAME_MS));
+      let cut = this.current.length - 1;
+      for (let i = this.current.length - span; i < this.current.length; i++) {
+        if (this.currentRms[i] < this.currentRms[cut]) cut = i;
+      }
+      this.flush(this.current.slice(0, cut + 1));
+      this.current = this.current.slice(cut + 1);
+      this.currentRms = this.currentRms.slice(cut + 1);
+      this.speechFrames = this.current.length;
       this.silentFrames = 0;
     }
   }
 
-  flush() {
-    const total = this.current.reduce((n, c) => n + c.length, 0);
+  flush(frames) {
+    const total = frames.reduce((n, c) => n + c.length, 0);
     const audio = new Float32Array(total);
     let o = 0;
-    for (const c of this.current) { audio.set(c, o); o += c.length; }
+    for (const c of frames) { audio.set(c, o); o += c.length; }
     this.onSegment(audio, { durationMs: (total / TARGET_RATE) * 1000 });
   }
 }

@@ -35,7 +35,9 @@ function write(key, value) {
 }
 
 export function loadSettings() {
-  return { ...DEFAULT_SETTINGS, ...read(SETTINGS_KEY, {}) };
+  const s = { ...DEFAULT_SETTINGS, ...read(SETTINGS_KEY, {}) };
+  if (!["auto", "precise", "light"].includes(s.engine)) s.engine = "auto";
+  return s;
 }
 
 export function saveSettings(settings) {

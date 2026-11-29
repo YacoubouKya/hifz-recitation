@@ -52,6 +52,14 @@ async function init() {
   }
   if ("serviceWorker" in navigator && location.protocol !== "file:") {
     navigator.serviceWorker.register("sw.js").catch(() => {});
+    // Le service worker ajoute les en-tetes qui autorisent le calcul sur plusieurs
+    // coeurs ; ils ne s'appliquent qu'apres un rechargement, fait une seule fois.
+    navigator.serviceWorker.ready.then(() => {
+      if (!self.crossOriginIsolated && navigator.serviceWorker.controller && !sessionStorage.getItem("hifz.coiReload")) {
+        sessionStorage.setItem("hifz.coiReload", "1");
+        location.reload();
+      }
+    });
   }
 }
 
@@ -252,7 +260,8 @@ async function ensureModel() {
   // Demande au navigateur de ne pas effacer le modele pour liberer de la place.
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   const engine = info.device === "webgpu" ? "carte graphique" : "processeur";
-  $("model-text").textContent = `Modèle prêt (${engine}).`;
+  const kind = info.model.includes("tiny") ? "léger" : "précis";
+  $("model-text").textContent = `Modèle ${kind} prêt (${engine}).`;
 }
 
 async function start() {

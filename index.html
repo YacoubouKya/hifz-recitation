@@ -74,17 +74,18 @@
               </select>
             </label>
             <label class="field">
-              <span>Moteur</span>
+              <span>Modèle</span>
               <select id="opt-engine">
                 <option value="auto">Automatique</option>
-                <option value="wasm">Processeur uniquement</option>
+                <option value="precise">Précis (plus lent sans carte graphique)</option>
+                <option value="light">Léger (recommandé sur téléphone)</option>
               </select>
             </label>
             <label class="switch"><input type="checkbox" id="opt-sound"><span>Son</span></label>
             <label class="switch"><input type="checkbox" id="opt-vibrate"><span>Vibration</span></label>
             <label class="switch"><input type="checkbox" id="opt-extra"><span>Compter les mots ajoutés comme erreurs</span></label>
           </div>
-          <p class="hint">La sensibilité règle la tolérance aux petites différences de transcription. En cas de faux buzz fréquents, passe en « Tolérante ».</p>
+          <p class="hint">La sensibilité règle la tolérance aux petites différences de transcription. En cas de faux buzz fréquents, passe en « Tolérante ». Le modèle automatique choisit le modèle précis si l'appareil a une carte graphique compatible, sinon le modèle léger. Un changement de modèle s'applique après rechargement de la page.</p>
         </details>
       </div>
 

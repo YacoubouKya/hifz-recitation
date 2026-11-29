@@ -1,12 +1,9 @@
 // Interface avec le worker de reconnaissance vocale.
 
 // A incrementer quand le worker change, pour contourner le cache du navigateur.
-const WORKER_VERSION = "4";
+const WORKER_VERSION = "5";
 
-export const MODELS = [
-  "iqbalaesthetic/Basira", // export ONNX fp16 / q4 / int8 de tarteel-ai/whisper-base-ar-quran
-  "aaqibhabib/whisper-base-ar-quran-onnx", // meme modele, export fp32 / fp16 / int8
-];
+const MODEL_IDS = ["iqbalaesthetic/Basira", "omartariq612/whisper-tiny-ar-quran-onnx"];
 
 const TRANSCRIBE_TIMEOUT_MS = 90000;
 
@@ -16,7 +13,7 @@ export async function isModelCached() {
     if (!("caches" in self)) return false;
     const cache = await caches.open("transformers-cache");
     const keys = await cache.keys();
-    return keys.some((r) => r.url.includes(MODELS[0]) && r.url.endsWith(".onnx"));
+    return keys.some((r) => MODEL_IDS.some((id) => r.url.includes(id)) && r.url.endsWith(".onnx"));
   } catch {
     return false;
   }
@@ -33,37 +30,29 @@ export class SpeechRecognizer {
 
   /** Charge le modele (telecharge une fois, puis garde en cache par le navigateur). */
   async load({ preference = "auto", onProgress = () => {} } = {}) {
-    let lastError = null;
-    for (const model of MODELS) {
-      try {
-        this.info = await this.loadModel(model, preference, onProgress);
-        this.ready = true;
-        return this.info;
-      } catch (err) {
-        lastError = err;
-        if (this.worker) this.worker.terminate();
-        this.worker = null;
-      }
-    }
-    throw lastError;
-  }
-
-  loadModel(model, preference, onProgress) {
     this.worker = new Worker(new URL(`./asr-worker.js?v=${WORKER_VERSION}`, import.meta.url), { type: "module" });
-    return new Promise((resolve, reject) => {
-      this.worker.onmessage = (e) => {
-        const m = e.data;
-        if (m.type === "progress") onProgress(m.loaded, m.total);
-        else if (m.type === "ready") {
-          this.worker.onmessage = (ev) => this.onResult(ev.data);
-          // Si le worker plante (memoire insuffisante...), on libere les attentes.
-          this.worker.onerror = (ev) => this.failAll(new Error(ev.message || "Le moteur de reconnaissance s'est arrêté"));
-          resolve({ model, device: m.device, dtype: m.dtype });
-        } else if (m.type === "error") reject(new Error(m.message));
-      };
-      this.worker.onerror = (e) => reject(new Error(e.message || "Erreur du worker"));
-      this.worker.postMessage({ type: "load", model, preference });
-    });
+    try {
+      this.info = await new Promise((resolve, reject) => {
+        this.worker.onmessage = (e) => {
+          const m = e.data;
+          if (m.type === "progress") onProgress(m.loaded, m.total);
+          else if (m.type === "ready") {
+            this.worker.onmessage = (ev) => this.onResult(ev.data);
+            // Si le worker plante (memoire insuffisante...), on libere les attentes.
+            this.worker.onerror = (ev) => this.failAll(new Error(ev.message || "Le moteur de reconnaissance s'est arrêté"));
+            resolve(m);
+          } else if (m.type === "error") reject(new Error(m.message));
+        };
+        this.worker.onerror = (e) => reject(new Error(e.message || "Erreur du worker"));
+        this.worker.postMessage({ type: "load", preference });
+      });
+    } catch (err) {
+      this.worker.terminate();
+      this.worker = null;
+      throw err;
+    }
+    this.ready = true;
+    return this.info;
   }
 
   failAll(err) {

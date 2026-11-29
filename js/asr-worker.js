@@ -8,21 +8,37 @@ env.allowLocalModels = false;
 
 let asr = null;
 
-async function pickDevice(preference) {
-  if (preference !== "wasm" && "gpu" in navigator) {
-    try {
-      const adapter = await navigator.gpu.requestAdapter();
-      // La variante fp16 du decodeur ne s'initialise pas : on utilise q4 sur GPU.
-      if (adapter) return { device: "webgpu", dtype: "q4" };
-    } catch {
-      // WebGPU indisponible : repli sur le processeur.
-    }
+// Modele precis : whisper-base affine sur le Coran (export ONNX fp16/q4/int8).
+const BASE = "iqbalaesthetic/Basira";
+// Modele leger : whisper-tiny affine sur le Coran, environ 3 fois plus rapide sur processeur.
+const TINY = "omartariq612/whisper-tiny-ar-quran-onnx";
+
+async function hasWebGpu() {
+  if (!("gpu" in navigator)) return false;
+  try {
+    return Boolean(await navigator.gpu.requestAdapter());
+  } catch {
+    return false;
   }
-  return { device: "wasm", dtype: "q8" };
 }
 
-async function load({ model, preference }) {
-  const { device, dtype } = await pickDevice(preference);
+/**
+ * Choisit le modele et le moteur :
+ * - auto : modele precis sur carte graphique si possible, sinon modele leger sur processeur
+ * - precise : modele precis (carte graphique si possible)
+ * - light : modele leger sur processeur
+ * La variante fp16 du decodeur ne s'initialise pas : q4 sur GPU, int8 sur processeur.
+ */
+async function pickConfig(preference) {
+  const gpu = preference !== "light" && (await hasWebGpu());
+  if (preference === "light") return { model: TINY, device: "wasm", dtype: "q8" };
+  if (gpu) return { model: BASE, device: "webgpu", dtype: "q4" };
+  if (preference === "precise") return { model: BASE, device: "wasm", dtype: "q8" };
+  return { model: TINY, device: "wasm", dtype: "q8" };
+}
+
+async function load({ preference }) {
+  const config = await pickConfig(preference);
   const files = new Map();
   const progress_callback = (p) => {
     if (p.status === "progress" && p.file) {
@@ -32,16 +48,20 @@ async function load({ model, preference }) {
       self.postMessage({ type: "progress", loaded, total });
     }
   };
-  try {
-    asr = await pipeline("automatic-speech-recognition", model, { device, dtype, progress_callback });
-  } catch (err) {
-    if (device !== "webgpu") throw err;
-    // Certains GPU echouent a l'initialisation : on retente sur le processeur.
-    asr = await pipeline("automatic-speech-recognition", model, { device: "wasm", dtype: "q8", progress_callback });
-    self.postMessage({ type: "ready", device: "wasm", dtype: "q8", fallback: String(err && err.message) });
-    return;
+  const attempts = [config];
+  // Repli : si la carte graphique echoue, processeur avec le meme modele.
+  if (config.device === "webgpu") attempts.push({ ...config, device: "wasm", dtype: "q8" });
+  let lastError;
+  for (const c of attempts) {
+    try {
+      asr = await pipeline("automatic-speech-recognition", c.model, { device: c.device, dtype: c.dtype, progress_callback });
+      self.postMessage({ type: "ready", ...c, threads: self.crossOriginIsolated ? "multi" : "single" });
+      return;
+    } catch (err) {
+      lastError = err;
+    }
   }
-  self.postMessage({ type: "ready", device, dtype });
+  throw lastError;
 }
 
 async function transcribe(id, audio) {

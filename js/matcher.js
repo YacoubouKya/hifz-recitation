@@ -27,7 +27,10 @@ export function normalize(word) {
     .replace(/ة/g, "ه") // ta marbuta -> ha
     .replace(/ک/g, "ك"); // kaf persan -> kaf
   // On ne garde que les lettres arabes de base.
-  return w.replace(/[^ء-ي]/g, "");
+  w = w.replace(/[^\u0621-\u064A]/g, "");
+  // Double lam initial de l'ecriture courante (الليل) ecrit avec un seul lam en
+  // uthmani (ٱلَّيۡل) : on le ramene a un seul lam des deux cotes.
+  return w.replace(/^\u0644\u0644/, "\u0644");
 }
 
 /** Decoupe une transcription en mots normalises (mots vides retires). */

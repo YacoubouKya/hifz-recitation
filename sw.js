@@ -1,7 +1,7 @@
 // Service worker : garde l'application et le texte du Coran en cache pour un
 // usage hors connexion. Le modele de reconnaissance est mis en cache
 // separement par transformers.js.
-const CACHE = "hifz-v4";
+const CACHE = "hifz-v5";
 const SHELL = [
   "./",
   "index.html",
@@ -45,8 +45,19 @@ self.addEventListener("fetch", (e) => {
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copy));
-        return res;
+        return withIsolation(res);
       })
-      .catch(() => caches.match(e.request)),
+      .catch(() => caches.match(e.request).then((res) => res && withIsolation(res))),
   );
 });
+
+// En-tetes COOP/COEP : rendent la page "isolee", ce qui permet au moteur de
+// reconnaissance d'utiliser plusieurs coeurs du processeur (GitHub Pages ne
+// permet pas de les configurer cote serveur).
+function withIsolation(res) {
+  if (!res || res.status === 0 || res.type === "opaque") return res;
+  const headers = new Headers(res.headers);
+  headers.set("Cross-Origin-Opener-Policy", "same-origin");
+  headers.set("Cross-Origin-Embedder-Policy", "credentialless");
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
