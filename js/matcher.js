@@ -13,8 +13,9 @@ const ALEFS_AND_HAMZA = /[ءآأإاٱى]/g;
 export function normalize(word) {
   if (!word) return "";
   let w = word.normalize("NFC");
-  // Waw portant un alif suscrit (ٱلصَّلَوٰة) : il se prononce alif, on l'enleve.
-  w = w.replace(/و(?=[ً-ٟۡ]*ٰ)/g, "");
+  // Waw sans voyelle portant directement un alif suscrit (ٱلصَّلَوٰة) : il se
+  // prononce alif, on l'enleve. Avec une voyelle (أَزۡوَٰجًا), c'est un vrai waw.
+  w = w.replace(/\u0648(?=\u0670)/g, "");
   // Petits waw et ya : voyelle de liaison apres le ha (بِهِۦ), lettre ailleurs (دَاوُۥدَ).
   w = w.replace(/(ه[ً-ٟ]*)[ۥۦ]/g, "$1");
   w = w.replace(/ۥ/g, "و").replace(/ۦ/g, "ي");

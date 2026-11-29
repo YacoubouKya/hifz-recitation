@@ -7,16 +7,13 @@ import { pipeline, env } from "https://cdn.jsdelivr.net/npm/@huggingface/transfo
 env.allowLocalModels = false;
 
 let asr = null;
-let useLanguage = true;
 
 async function pickDevice(preference) {
   if (preference !== "wasm" && "gpu" in navigator) {
     try {
       const adapter = await navigator.gpu.requestAdapter();
-      if (adapter) {
-        const fp16 = adapter.features.has("shader-f16");
-        return { device: "webgpu", dtype: fp16 ? "fp16" : "q4" };
-      }
+      // La variante fp16 du decodeur ne s'initialise pas : on utilise q4 sur GPU.
+      if (adapter) return { device: "webgpu", dtype: "q4" };
     } catch {
       // WebGPU indisponible : repli sur le processeur.
     }
@@ -49,16 +46,9 @@ async function load({ model, preference }) {
 
 async function transcribe(id, audio) {
   const t0 = performance.now();
-  const base = { return_timestamps: false };
-  let out;
-  if (useLanguage) {
-    try {
-      out = await asr(audio, { ...base, language: "arabic", task: "transcribe" });
-    } catch {
-      useLanguage = false;
-    }
-  }
-  if (!out) out = await asr(audio, base);
+  // Le modele est declare monolingue dans sa configuration : on ne passe ni
+  // langue ni tache (il transcrit directement l'arabe coranique).
+  const out = await asr(audio, { return_timestamps: false });
   const text = Array.isArray(out) ? out.map((o) => o.text).join(" ") : out.text;
   self.postMessage({ type: "result", id, text: (text || "").trim(), ms: Math.round(performance.now() - t0) });
 }
