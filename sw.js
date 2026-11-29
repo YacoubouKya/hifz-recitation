@@ -1,7 +1,7 @@
 // Service worker : garde l'application et le texte du Coran en cache pour un
 // usage hors connexion. Le modele de reconnaissance est mis en cache
 // separement par transformers.js.
-const CACHE = "hifz-v2";
+const CACHE = "hifz-v3";
 const SHELL = [
   "./",
   "index.html",
@@ -33,12 +33,13 @@ self.addEventListener("activate", (e) => {
   );
 });
 
-// Reseau d'abord pour avoir la derniere version, cache si hors connexion.
+// Reseau d'abord (en revalidant le cache HTTP) pour avoir la derniere
+// version, cache si hors connexion.
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== self.location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: "no-cache" })
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copy));
