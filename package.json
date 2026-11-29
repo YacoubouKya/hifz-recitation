@@ -1,0 +1,13 @@
+{
+  "name": "hifz-recitation",
+  "version": "1.0.0",
+  "description": "Application web pour réciter le Coran de mémoire : texte caché, reconnaissance vocale dans le navigateur, détection des erreurs.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/matcher.test.mjs && node tests/whole-quran.mjs",
+    "serve": "python3 -m http.server 8000",
+    "build:data": "python3 scripts/build_data.py data-raw data/quran-hafs.json"
+  },
+  "license": "MIT"
+}

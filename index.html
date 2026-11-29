@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Hifz - Récitation</title>
+  <meta name="description" content="Réciter le Coran de mémoire, texte caché : l'application écoute, signale les mots oubliés ou faux et valide la page.">
+  <meta name="theme-color" content="#1f4d3a">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div>
+        <h1>Hifz</h1>
+        <p class="brand-sub">Récitation de mémoire</p>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="Sections">
+      <button class="tab is-active" data-tab="recite">Réciter</button>
+      <button class="tab" data-tab="history">Historique</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="tab-recite" class="tab-panel">
+      <div class="setup card">
+        <div class="setup-row">
+          <label class="field">
+            <span>Page</span>
+            <div class="stepper">
+              <button type="button" id="page-prev" aria-label="Page précédente">&lsaquo;</button>
+              <input id="page" type="number" min="1" max="604" inputmode="numeric">
+              <button type="button" id="page-next" aria-label="Page suivante">&rsaquo;</button>
+            </div>
+          </label>
+          <label class="field">
+            <span>Nombre de pages</span>
+            <select id="page-count">
+              <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+              <option value="4">4</option><option value="5">5</option><option value="10">10</option>
+              <option value="20">20 (un juz')</option>
+            </select>
+          </label>
+          <label class="field grow">
+            <span>Aller à la sourate</span>
+            <select id="surah-jump"></select>
+          </label>
+          <label class="field">
+            <span>Juz'</span>
+            <select id="juz-jump"></select>
+          </label>
+        </div>
+
+        <div class="setup-row modes">
+          <label class="switch"><input type="checkbox" id="opt-live"><span>Buzz en direct</span></label>
+          <label class="switch"><input type="checkbox" id="opt-report"><span>Rapport en fin de récitation</span></label>
+          <label class="switch"><input type="checkbox" id="opt-show"><span>Afficher le texte</span></label>
+        </div>
+
+        <details class="settings">
+          <summary>Réglages</summary>
+          <div class="setup-row">
+            <label class="field">
+              <span>Sensibilité</span>
+              <select id="opt-sensitivity">
+                <option value="stricte">Stricte</option>
+                <option value="normale">Normale</option>
+                <option value="tolerante">Tolérante</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Moteur</span>
+              <select id="opt-engine">
+                <option value="auto">Automatique</option>
+                <option value="wasm">Processeur uniquement</option>
+              </select>
+            </label>
+            <label class="switch"><input type="checkbox" id="opt-sound"><span>Son</span></label>
+            <label class="switch"><input type="checkbox" id="opt-vibrate"><span>Vibration</span></label>
+            <label class="switch"><input type="checkbox" id="opt-extra"><span>Compter les mots ajoutés comme erreurs</span></label>
+          </div>
+          <p class="hint">La sensibilité règle la tolérance aux petites différences de transcription. En cas de faux buzz fréquents, passe en « Tolérante ».</p>
+        </details>
+      </div>
+
+      <div class="mushaf card" id="mushaf" dir="rtl" lang="ar" aria-live="polite"></div>
+    </section>
+
+    <section id="tab-history" class="tab-panel" hidden>
+      <div class="card">
+        <div class="history-head">
+          <h2>Pages validées</h2>
+          <p class="hint">Une page est validée quand elle est récitée en entier sans erreur.</p>
+        </div>
+        <div id="page-grid" class="page-grid" aria-label="État des pages"></div>
+        <div class="legend">
+          <span><i class="dot valide"></i>Validée</span>
+          <span><i class="dot essaye"></i>Récitée avec erreurs</span>
+          <span><i class="dot"></i>Pas encore récitée</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="history-head">
+          <h2>Dernières récitations</h2>
+          <button id="clear-history" class="link-btn">Effacer l'historique</button>
+        </div>
+        <table class="history-table">
+          <thead><tr><th>Date</th><th>Pages</th><th>Mots</th><th>Erreurs</th><th>Indices</th><th>Résultat</th></tr></thead>
+          <tbody id="history-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="controlbar">
+    <div class="status">
+      <div class="level" aria-hidden="true"><div id="level-bar"></div></div>
+      <div>
+        <p id="status-text">Prêt.</p>
+        <p id="model-text" class="muted"></p>
+      </div>
+    </div>
+    <div class="progress-wrap"><div id="progress-bar"></div></div>
+    <div class="actions">
+      <button id="hint-btn" class="btn ghost" disabled>Indice</button>
+      <button id="record-btn" class="btn primary">Commencer</button>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast" role="alert" hidden></div>
+
+  <div id="mock-panel" class="mock card" hidden>
+    <p><strong>Mode test</strong> : écris ce que tu récites, puis Entrée pour envoyer un segment.</p>
+    <input id="mock-input" dir="rtl" lang="ar" placeholder="عم يتساءلون">
+  </div>
+
+  <dialog id="report">
+    <form method="dialog" class="report">
+      <h2 id="report-title">Rapport</h2>
+      <p id="report-summary" class="report-summary"></p>
+      <div id="report-list"></div>
+      <div class="report-actions">
+        <button value="retry" class="btn ghost">Recommencer</button>
+        <button value="next" class="btn primary">Page suivante</button>
+        <button value="close" class="btn ghost">Fermer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
