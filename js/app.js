@@ -173,6 +173,7 @@ function setPage(p) {
 // Affichage du texte
 
 function renderPages() {
+  if (!quran) return; // texte pas encore charge
   const pages = getPages(quran, settings.page, settings.pageCount);
   state.expected = buildExpected(pages);
   state.wordState = state.expected.map(() => "hidden");
