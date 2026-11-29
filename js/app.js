@@ -1,7 +1,7 @@
 import { loadQuran, getPages, arabicNumber } from "./quran.js";
 import { buildExpected, tokenize, alignSegment, isError } from "./matcher.js";
 import { Recorder } from "./audio.js";
-import { SpeechRecognizer } from "./asr.js";
+import { SpeechRecognizer, isModelCached } from "./asr.js";
 import { unlockAudio, buzz, success } from "./feedback.js";
 import { loadSettings, saveSettings, loadHistory, addSession, clearHistory, pageStatus } from "./storage.js";
 
@@ -22,6 +22,8 @@ const state = {
   recording: false,
   queue: Promise.resolve(),
   pendingSegments: 0,
+  finishing: false,
+  skipResolve: null,
   session: null,
   recorder: null,
 };
@@ -106,7 +108,11 @@ function bindSettings() {
     e.target.value = "";
   });
 
-  $("record-btn").addEventListener("click", () => (state.recording ? finish() : start()));
+  $("record-btn").addEventListener("click", () => {
+    if (state.recording) finish();
+    else if (state.finishing) skipRemaining();
+    else start();
+  });
   $("hint-btn").addEventListener("click", giveHint);
   $("clear-history").addEventListener("click", () => {
     if (confirm("Effacer tout l'historique des récitations ?")) {
@@ -118,7 +124,8 @@ function bindSettings() {
     if (e.key === "Enter" && state.recording) {
       const text = e.target.value;
       e.target.value = "";
-      enqueue(async () => handleTranscript(text, 0));
+      const session = state.session;
+      enqueue(async () => handleTranscript(text, 0, session));
     }
   });
   $("report").addEventListener("close", onReportClosed);
@@ -232,14 +239,18 @@ function updateProgress() {
 
 async function ensureModel() {
   if (recognizer.ready) return;
-  $("model-text").textContent = "Chargement du modèle de reconnaissance...";
+  const cached = await isModelCached();
+  const verb = cached ? "Chargement du modèle depuis l'appareil" : "Téléchargement du modèle (une seule fois)";
+  $("model-text").textContent = `${verb}...`;
   const info = await recognizer.load({
     preference: settings.engine,
     onProgress: (loaded, total) => {
-      if (total) $("model-text").textContent = `Téléchargement du modèle : ${Math.round((100 * loaded) / total)} % (${Math.round(total / 1e6)} Mo, une seule fois)`;
+      if (total) $("model-text").textContent = `${verb} : ${Math.round((100 * loaded) / total)} %` + (cached ? "" : ` de ${Math.round(total / 1e6)} Mo`);
     },
   });
   localStorage.setItem(MODEL_FLAG, "1");
+  // Demande au navigateur de ne pas effacer le modele pour liberer de la place.
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   const engine = info.device === "webgpu" ? "carte graphique" : "processeur";
   $("model-text").textContent = `Modèle prêt (${engine}).`;
 }
@@ -253,12 +264,14 @@ async function start() {
       await ensureModel();
     }
     renderPages(); // repart d'une page vierge
-    state.session = { startedAt: Date.now(), errors: [], doubts: [], corrected: [], extras: [], transcripts: [] };
+    const session = { startedAt: Date.now(), errors: [], doubts: [], corrected: [], extras: [], transcripts: [], skipped: 0, closed: false };
+    state.session = session;
     if (!TEST_MODE) {
       state.recorder = new Recorder({
         onSegment: (audio) => enqueue(async () => {
+          if (session.closed) { session.skipped++; return; }
           const { text, ms } = await recognizer.transcribe(audio);
-          await handleTranscript(text, ms);
+          await handleTranscript(text, ms, session);
         }),
         onLevel: (level) => { $("level-bar").style.height = `${Math.round(level * 100)}%`; },
       });
@@ -289,19 +302,37 @@ function micErrorMessage(err) {
 
 function enqueue(task) {
   state.pendingSegments++;
-  setStatus("Analyse...");
+  showQueueStatus();
   state.queue = state.queue
     .then(task)
     .catch((err) => setStatus(`Erreur de reconnaissance : ${err.message}`))
     .finally(() => {
       state.pendingSegments--;
-      if (state.recording && state.pendingSegments === 0) setStatus("Je t'écoute...");
+      showQueueStatus();
     });
   return state.queue;
 }
 
-async function handleTranscript(text, ms) {
-  if (!state.session) return;
+function showQueueStatus() {
+  const n = state.pendingSegments;
+  if (state.finishing) {
+    setStatus(n ? `Analyse des derniers passages : ${n} restant(s)...` : "Préparation du rapport...");
+  } else if (state.recording) {
+    setStatus(n > 1 ? `Je t'écoute... (${n} passages en cours d'analyse)` : n === 1 ? "Je t'écoute... (analyse en cours)" : "Je t'écoute...");
+  }
+}
+
+/** Arrete d'attendre les passages restants et affiche le rapport tout de suite. */
+function skipRemaining() {
+  if (state.session) state.session.closed = true;
+  if (state.skipResolve) state.skipResolve();
+}
+
+async function handleTranscript(text, ms, session) {
+  if (!session || session !== state.session || session.closed) {
+    if (session) session.skipped++;
+    return;
+  }
   state.session.transcripts.push(text);
   const tokens = tokenize(text);
   if (!tokens.length) return;
@@ -388,11 +419,17 @@ function giveHint() {
 async function finish() {
   if (!state.recording) return;
   state.recording = false;
-  $("record-btn").disabled = true;
-  setStatus("Fin de la récitation, analyse du dernier passage...");
+  state.finishing = true;
+  // Pendant l'analyse des derniers passages, le bouton permet d'afficher le rapport sans attendre.
+  $("record-btn").textContent = "Rapport maintenant";
+  $("hint-btn").disabled = true;
   if (state.recorder) await state.recorder.stop();
   state.recorder = null;
-  await state.queue;
+  showQueueStatus();
+  await Promise.race([state.queue, new Promise((resolve) => { state.skipResolve = resolve; })]);
+  state.skipResolve = null;
+  state.finishing = false;
+  if (state.session) state.session.closed = true;
   $("record-btn").disabled = false;
   $("record-btn").textContent = "Commencer";
   $("record-btn").classList.remove("recording");
@@ -422,6 +459,7 @@ function saveSession() {
     doubts: s.doubts.length,
     hints: state.hinted.size,
     corrected: s.corrected.length,
+    skipped: s.skipped,
     complete,
     validated: complete && errors === 0 && state.hinted.size === 0,
     durationS: Math.round((Date.now() - s.startedAt) / 1000),
@@ -442,7 +480,8 @@ function showReport(summary) {
   const secs = summary.durationS % 60;
   $("report-summary").textContent =
     `${summary.words} mots récités sur ${summary.total} · ${summary.errors} erreur(s) · ` +
-    `${summary.doubts} doute(s) · ${summary.hints} indice(s) · ${mins} min ${String(secs).padStart(2, "0")} s`;
+    `${summary.doubts} doute(s) · ${summary.hints} indice(s) · ${mins} min ${String(secs).padStart(2, "0")} s` +
+    (summary.skipped ? ` · ${summary.skipped} passage(s) non analysé(s)` : "");
 
   const list = $("report-list");
   list.innerHTML = "";

@@ -1,7 +1,7 @@
 // Service worker : garde l'application et le texte du Coran en cache pour un
 // usage hors connexion. Le modele de reconnaissance est mis en cache
 // separement par transformers.js.
-const CACHE = "hifz-v3";
+const CACHE = "hifz-v4";
 const SHELL = [
   "./",
   "index.html",
@@ -28,7 +28,9 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      // On ne supprime que les anciennes versions de l'application, jamais le
+      // cache du modele ("transformers-cache"), sinon il serait retelecharge.
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("hifz-") && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
